@@ -1,6 +1,7 @@
 package com.securefile.controller;
 
 
+import com.securefile.dtos.FIlesOperationDto;
 import com.securefile.service.FileService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
@@ -11,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.File;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Arrays;
@@ -94,6 +96,105 @@ public class FileEncryptionRestController {
             response.put("error", "Encryption failed: " + e.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
         }
+    }
+
+    @PostMapping("/encrypt/multi")
+    public ResponseEntity<Map<String, Object>> encrypMultipletFile(
+           @RequestBody FIlesOperationDto fIlesOperationDto
+            ) {
+
+        Map<String, Object> response = new HashMap<>();
+
+        List<String> allFilesOfTheLocation = fileService.scanAllFilesFormFolder(fIlesOperationDto);
+
+        try {
+            // Validate inputs
+            if (fIlesOperationDto.getFolderPath().isEmpty()) {
+                response.put("success", false);
+                response.put("error", "No file provided");
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            if (fIlesOperationDto.getSecreteKey() == null || fIlesOperationDto.getSecreteKey().trim().isEmpty()) {
+                response.put("success", false);
+                response.put("error", "Passkey is required");
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            // Process encryption
+            fileService.encryptMultipleFile( allFilesOfTheLocation, fIlesOperationDto.getSecreteKey());
+
+//            response.put("success", true);
+//            response.put("message", "File encrypted successfully");
+//            response.put("data", createEncryptionResponse(result));
+
+            String filePath = fileService.getEncryptedFilesLocation() + File.separator + "encrypted" + File.separator;
+            filePath = filePath.replace("/","\\");
+            response.put("fileLocation", filePath);
+            return ResponseEntity.ok(response);
+
+        } catch (IllegalArgumentException e) {
+            response.put("success", false);
+            response.put("error", e.getMessage());
+            return ResponseEntity.badRequest().body(response);
+
+        } catch (Exception e) {
+            response.put("success", false);
+            response.put("error", "Encryption failed: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
+        }
+    }
+
+    @PostMapping("/decrypt/multi")
+    public ResponseEntity<?> decryptMultipleFile(
+            @RequestBody FIlesOperationDto fIlesOperationDto ) {
+
+        Map<String, Object> response = new HashMap<>();
+
+        try {
+            // Validate inputs
+            if (fIlesOperationDto.getFolderPath() == null || fIlesOperationDto.getFolderPath().isEmpty()) {
+                response.put("success", false);
+                response.put("error", "Encrypted file name is required");
+                return ResponseEntity.badRequest().body(response);
+            }
+
+            if (fIlesOperationDto.getSecreteKey() == null || fIlesOperationDto.getSecreteKey().trim().isEmpty()) {
+                response.put("success", false);
+                response.put("error", "Passkey is required");
+                return ResponseEntity.badRequest().body(response);
+            }
+            List<String> allFilesOfTheLocation = fileService.scanAllFilesFormFolder(fIlesOperationDto);
+            // Process decryption
+            fileService.decryptMultiFile(allFilesOfTheLocation, fIlesOperationDto.getSecreteKey());
+
+//            HttpHeaders httpHeaders = new HttpHeaders();
+//            httpHeaders.setContentType(MediaType.APPLICATION_OCTET_STREAM);
+//            httpHeaders.setContentDispositionFormData("attachment", result.getOriginalFileName());
+//            httpHeaders.setContentLength(result.getDecryptedData().length);
+////            response.put("success", true);
+//            response.put("message", "File decrypted successfully");
+//            response.put("data", createDecryptionResponse(result));
+
+//            return ResponseEntity.ok(response);
+//            return ResponseEntity.ok()
+//                    .headers(httpHeaders)
+//                    .body(result.getDecryptedData());
+
+        } catch (java.io.FileNotFoundException e) {
+            response.put("success", false);
+//            response.put("error", "Encrypted file not found: " + encryptedFileName);
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
+
+        } catch (Exception e) {
+            response.put("success", false);
+            response.put("error", "Decryption failed: " + e.getMessage());
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+        }
+
+        return ResponseEntity.status(HttpStatus.OK).body("Files decrypted successfully");
     }
 
     /**
@@ -396,5 +497,10 @@ public class FileEncryptionRestController {
         requirements.put("requiresDigit", true);
         requirements.put("description", "At least 8 characters with uppercase, lowercase, and digit");
         return requirements;
+    }
+
+    @PostMapping("/scan-folder")
+    public List<String> scanAllFilesFormFolder(@RequestBody FIlesOperationDto fIlesOperationDto){
+       return fileService.scanAllFilesFormFolder(fIlesOperationDto);
     }
 }

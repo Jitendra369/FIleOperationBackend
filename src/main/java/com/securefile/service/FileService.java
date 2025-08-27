@@ -1,5 +1,6 @@
 package com.securefile.service;
 
+import com.securefile.dtos.FIlesOperationDto;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +16,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -31,6 +34,15 @@ public class FileService {
 
     private String uploadDir;
     private String encryptedDir;
+
+
+    public String getEncryptedFilesLocation(){
+        return this.baseDirectory;
+    }
+
+    public String getUploadDir() {
+        return uploadDir;
+    }
 
     @PostConstruct
     public void init() {
@@ -101,6 +113,40 @@ public class FileService {
         );
     }
 
+    public void encryptMultipleFile(List<String> filePath, String passkey) throws Exception {
+        // Validate inputs
+        if (filePath.isEmpty()) {
+            throw new IllegalArgumentException("File is empty");
+        }
+
+        if (!encryptionService.isValidPasskey(passkey)) {
+            throw new IllegalArgumentException("Passkey must be at least 8 characters with uppercase, lowercase, and digit");
+        }
+
+        for (String file : filePath){
+            Path path = Paths.get(file);
+            if (!Files.exists(path) || !Files.isRegularFile(path)){
+                throw new FileNotFoundException("File not found: " + path.toAbsolutePath());
+            }
+
+            byte[] fileData = Files.readAllBytes(path);
+            String originalFileName = path.getFileName().toString();
+            EncryptionService.EncryptionResult result = encryptionService.encryptData(fileData, passkey);
+            String encryptedFileName = generateEncryptedFileName(originalFileName);
+            Path encryptedFilePath = Paths.get(encryptedDir, encryptedFileName);
+            Files.createDirectories(encryptedFilePath.getParent());
+
+            try {
+                Files.write(encryptedFilePath, result.getEncryptedBytes(),
+                        StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                logger.info("File encrypted and saved to: {}", encryptedFilePath.toAbsolutePath());
+            } catch (IOException e) {
+                logger.error("Failed to save encrypted file: {}", encryptedFilePath.toAbsolutePath(), e);
+                throw new IOException("Failed to save encrypted file", e);
+            }
+
+        }
+    }
     /**
      * Process file decryption
      */
@@ -131,6 +177,51 @@ public class FileService {
                 null,
                 decryptedData
         );
+    }
+
+    public void decryptMultiFile(List<String> fileNames, String passkey) throws Exception {
+
+        fileNames.forEach(fileName ->{
+//            Path encryptedFilePath = Paths.get(encryptedDir, fileName);
+            Path encryptedFilePath = Paths.get(fileName);
+            if (!Files.exists(encryptedFilePath)) {
+                logger.error("Encrypted file not found at: {}", encryptedFilePath.toAbsolutePath());
+                try {
+                    throw new FileNotFoundException("Encrypted file not found: " + fileName +
+                            " (Expected at: " + encryptedFilePath.toAbsolutePath() + ")");
+                } catch (FileNotFoundException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+
+            byte[] encryptedData = null;
+            try {
+                encryptedData = Files.readAllBytes(encryptedFilePath);
+                byte[] decryptedData = encryptionService.decryptData(encryptedData, passkey);
+
+                // Extract original filename (remove .enc extension and UUID)
+                String originalFileName = extractOriginalFileNameV1(fileName);
+
+                Path path = Path.of(this.uploadDir, originalFileName);
+                Files.write(path, decryptedData);
+
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+
+            // Decrypt the data
+        });
+//        return new FileProcessingResult(
+//                encryptedFileName,
+//                encryptedFilePath.toString(),
+//                originalFileName,
+//                decryptedData.length,
+//                encryptedData.length,
+//                null,
+//                decryptedData
+//        );
     }
 
     /**
@@ -238,6 +329,42 @@ public class FileService {
         }
         return encryptedFileName;
     }
+
+    private String extractOriginalFileNameV1(String encryptedFileName) {
+        if (encryptedFileName.endsWith(".enc")) {
+            String withoutEnc = encryptedFileName.substring(0, encryptedFileName.lastIndexOf(".enc"));
+            // Remove UUID part (last 9 characters: _xxxxxxxx)
+//            int lastUnderscore = withoutEnc.lastIndexOf("\\");
+//            if (lastUnderscore > 0 && withoutEnc.length() - lastUnderscore == 9) {
+//                return withoutEnc.substring(0, lastUnderscore);
+//            }
+           return withoutEnc.substring(withoutEnc.lastIndexOf("\\") + 1, withoutEnc.length());
+        }
+        return encryptedFileName;
+    }
+
+    public List<String> scanAllFilesFormFolder(FIlesOperationDto fIlesOperationDto) {
+        return listFileForFolder(new File(fIlesOperationDto.getFolderPath()));
+    }
+
+    private List<String> listFileForFolder(File folder) {
+
+        List<String> allFiles = new ArrayList<>();
+
+        File[] files = folder.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.isFile()) {
+                    System.out.println("File: " + file.getName() + "and path " + file.getAbsoluteFile());
+                    allFiles.add(file.getAbsolutePath());
+                } else if (file.isDirectory()) {
+                    listFileForFolder(file);
+                }
+            }
+        }
+        return allFiles;
+    }
+
 
     /**
      * Result class for file processing operations
